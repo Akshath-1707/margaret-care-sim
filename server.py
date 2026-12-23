@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -237,7 +238,7 @@ async def handle_turn(
         req_kwargs["previous_interaction_id"] = previous_interaction_id.strip()
 
     try:
-        interaction = client.interactions.create(**req_kwargs)
+        interaction = await asyncio.to_thread(lambda: client.interactions.create(**req_kwargs))
         parsed = json.loads(interaction.output_text)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not generate Margaret's reply: {exc}") from exc
@@ -273,19 +274,22 @@ async def handle_tts(body: TtsRequest) -> Response:
         raise HTTPException(status_code=400, detail="Text is required for TTS.")
 
     if body.mode == "gemini":
-        audio_b64, audio_mime, _ = synthesize_speech(reply_text)
+        audio_b64, audio_mime, _ = await asyncio.to_thread(synthesize_speech, reply_text)
         if audio_b64:
             import base64
 
             return Response(content=base64.b64decode(audio_b64), media_type=audio_mime or "audio/wav")
 
     try:
-        comm = edge_tts.Communicate(reply_text, "en-GB-SoniaNeural", rate="-6%")
-        chunks: list[bytes] = []
-        async for msg in comm.stream():
-            if msg["type"] == "audio":
-                chunks.append(msg["data"])
-        audio_bytes = b"".join(chunks)
+        async def collect_edge_audio() -> bytes:
+            comm = edge_tts.Communicate(reply_text, "en-GB-SoniaNeural", rate="-6%")
+            chunks: list[bytes] = []
+            async for msg in comm.stream():
+                if msg["type"] == "audio":
+                    chunks.append(msg["data"])
+            return b"".join(chunks)
+
+        audio_bytes = await asyncio.wait_for(collect_edge_audio(), timeout=8.0)
         if audio_bytes:
             return Response(content=audio_bytes, media_type="audio/mpeg")
     except Exception as exc:
