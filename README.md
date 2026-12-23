@@ -1,17 +1,23 @@
 # Margaret — Aged Care Communication Simulation
 
-A lightweight, static web prototype where healthcare/aged-care students practice speaking with **Margaret**, a fictional 82-year-old resident with mild memory loss who is reluctant to take a shower.
+A lightweight web prototype where healthcare/aged-care students practice speaking with **Margaret**, a fictional 82-year-old resident with mild memory loss who is reluctant to take a shower.
 
 ## Features
-- **Voice-in & Voice-out:** Push-to-talk microphone capture (`MediaRecorder`) sent directly as multimodal audio to Gemini (`gemini-3.5-flash-lite`), with natural spoken replies via Gemini Cloud TTS (`gemini-3.8-flash-lite-tts`) and automatic browser `speechSynthesis` fallback.
-- **In-Character Memory:** Stateful multi-turn conversation via Gemini Interactions API (`previous_interaction_id`).
-- **Tone-Sensitive Behavior:** Tracks a live `Trust` level (1–5) based on vocal tone and word choice—pushing back if rushed or forceful, and warming up when treated with patience and respect.
+- **Zero Client-Side Key Setup:** Powered by a FastAPI backend ([server.py](file:///c:/Users/AS1707/Desktop/gemini%20education/server.py)) that reads `GEMINI_API_KEY` securely from `.env` (local) or Render environment variables.
+- **Voice-in & Voice-out + Live Typing:** Push-to-talk microphone capture (`MediaRecorder`) with real-time Wispr-style live transcription (`SpeechRecognition`), multimodal audio tone analysis (`gemini-3.5-flash-lite`), and natural spoken replies (`gemini-3.8-flash-lite-tts`) with synced word reveal.
+- **In-Character Memory & Tone Adaptation:** Stateful multi-turn `previous_interaction_id` tracking + live **Trust (1–5)** meter.
 - **Safety Guardrail:** Automatically steps out of character if the student appears genuinely distressed, pausing the simulation and directing them to a trainer.
-- **End-of-Session Feedback:** Evaluates the full transcript across **Communication**, **Consent**, and **Dignity**, and reports estimated session token/cost usage.
+- **End-of-Session Feedback:** Evaluates **Communication**, **Consent**, and **Dignity** and logs token/cost usage.
 
 ## Local Testing
-Serve the folder with any static HTTP server (e.g., Python):
 ```bash
-python -m http.server 8080
+pip install -r requirements.txt
+# Add GEMINI_API_KEY=... to .env
+uvicorn server:app --host 0.0.0.0 --port 8765
 ```
-Open `http://localhost:8080` in Chrome or Edge, click **Enter API Key**, and paste a Gemini API key from Google AI Studio.
+Open `http://localhost:8765`.
+
+## Deploy on Render
+1. Create a new **Web Service** on [Render](https://render.com) connected to this GitHub repository (auto-configured via `render.yaml`).
+2. Add `GEMINI_API_KEY` in **Environment Variables**.
+3. Deploy and open your `*.onrender.com` URL on desktop or mobile!

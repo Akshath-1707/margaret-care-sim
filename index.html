@@ -31,19 +31,13 @@
           <span class="trust-mood" id="trustMood">Hesitant</span>
         </div>
 
-        <button id="settingsBtn" class="btn btn-secondary" type="button">API Key &amp; Voice</button>
+        <select id="ttsModeSelect" class="voice-select" aria-label="Margaret's Voice">
+          <option value="gemini">Voice: Gemini Natural</option>
+          <option value="browser">Voice: Browser Fallback</option>
+        </select>
         <button id="endSessionBtn" class="btn btn-primary" type="button" disabled>End Session &amp; Feedback</button>
       </div>
     </header>
-
-    <!-- API Key Banner (shown if no key set) -->
-    <section id="apiKeyBanner" class="banner banner-info">
-      <div>
-        <strong>Setup required:</strong> Enter your Gemini API key to start talking with Margaret.
-        <span class="muted">Stored only in your browser session—never sent anywhere except Google's Gemini API.</span>
-      </div>
-      <button id="openSetupBtn" class="btn btn-primary btn-sm" type="button">Enter API Key</button>
-    </section>
 
     <!-- Distress Safety Guardrail Banner -->
     <section id="distressBanner" class="banner banner-alert hidden" role="alert">
@@ -111,7 +105,7 @@
           </div>
 
           <div class="mic-row">
-            <button id="micBtn" class="mic-btn" type="button" disabled>
+            <button id="micBtn" class="mic-btn" type="button">
               <span class="mic-icon" aria-hidden="true">🎙️</span>
               <span id="micBtnLabel">Click to Speak</span>
               <span id="recTimer" class="rec-timer hidden">0:00</span>
@@ -124,48 +118,13 @@
               type="text"
               placeholder="Or type a message as a fallback (e.g. 'Good morning Margaret, how are you feeling today?')"
               autocomplete="off"
-              disabled
             />
-            <button id="sendTextBtn" class="btn btn-secondary" type="submit" disabled>Send</button>
+            <button id="sendTextBtn" class="btn btn-secondary" type="submit">Send</button>
           </form>
         </div>
       </section>
     </main>
   </div>
-
-  <!-- Settings Modal -->
-  <dialog id="settingsModal" class="modal">
-    <form method="dialog" class="modal-card" id="settingsForm">
-      <div class="modal-header">
-        <h2>API Key &amp; Voice Settings</h2>
-        <button type="button" class="icon-btn" id="closeSettingsBtn" aria-label="Close">✕</button>
-      </div>
-
-      <label class="field">
-        <span>Gemini API Key</span>
-        <input id="apiKeyInput" type="password" placeholder="AIza..." required />
-        <small class="muted">Get a free-tier key from Google AI Studio. Stored locally in your browser.</small>
-      </label>
-
-      <label class="field checkbox-field">
-        <input id="rememberKeyInput" type="checkbox" />
-        <span>Remember key in this browser (localStorage)</span>
-      </label>
-
-      <label class="field">
-        <span>Margaret's Voice (TTS)</span>
-        <select id="ttsModeSelect">
-          <option value="gemini">Gemini Cloud TTS (Natural voice • ~$0.02/session)</option>
-          <option value="browser">Browser SpeechSynthesis ($0 Free • Robotic fallback)</option>
-        </select>
-      </label>
-
-      <div class="modal-footer">
-        <button type="button" id="clearKeyBtn" class="btn btn-danger-outline">Clear Key</button>
-        <button type="submit" class="btn btn-primary">Save Settings</button>
-      </div>
-    </form>
-  </dialog>
 
   <!-- End-of-Session Feedback Modal -->
   <dialog id="feedbackModal" class="modal modal-wide">

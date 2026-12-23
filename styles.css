@@ -126,6 +126,17 @@ h1 {
   font-weight: 600;
 }
 
+.voice-select {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 /* Buttons */
 .btn {
   border: none;
