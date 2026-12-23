@@ -405,9 +405,13 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
       text: data.margaret_reply,
       audioBytes: null,
       audioMime: "audio/mpeg",
-      streamReveal: state.ttsMode === "browser",
+      streamReveal: true,
     };
     const bodyEl = appendMessage(msgObj);
+    if (state.ttsMode !== "browser") {
+      bodyEl.textContent = "…";
+      bodyEl.classList.add("typing-cursor");
+    }
 
     // Unlock controls immediately so the student can reply right away
     state.isBusy = false;
