@@ -23,7 +23,7 @@ const COMFORT_MOODS = {
 };
 
 const state = {
-  ttsMode: "browser",
+  ttsMode: "edge",
   trustLevel: 2,
   distressTriggered: false,
   previousInteractionId: null,
@@ -88,7 +88,10 @@ const el = {
 };
 
 function init() {
-  state.ttsMode = localStorage.getItem("margaret_tts_mode") || "browser";
+  state.ttsMode = localStorage.getItem("margaret_tts_mode") || "edge";
+  if (!["edge", "browser", "gemini"].includes(state.ttsMode)) {
+    state.ttsMode = "edge";
+  }
   el.ttsModeSelect.value = state.ttsMode;
   if (window.speechSynthesis) {
     window.speechSynthesis.getVoices();
@@ -377,8 +380,6 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
     state.usage.turns += 1;
     state.usage.chatInputTokens += data.chat_usage?.input_tokens || 0;
     state.usage.chatOutputTokens += data.chat_usage?.output_tokens || 0;
-    state.usage.ttsInputTokens += data.tts_usage?.input_tokens || 0;
-    state.usage.ttsOutputTokens += data.tts_usage?.output_tokens || 0;
 
     appendMessage({
       role: "student",
@@ -386,19 +387,40 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
       tone: data.observed_tone,
     });
 
-    const audioBytes = data.audio_base64 ? base64ToUint8Array(data.audio_base64) : null;
-    const bodyEl = appendMessage({
+    const msgObj = {
       role: data.distress_detected ? "system" : "margaret",
       text: data.margaret_reply,
-      audioBytes,
-      audioMime: data.audio_mime_type || "audio/wav",
-      streamReveal: true,
-    });
+      audioBytes: null,
+      audioMime: "audio/mpeg",
+      streamReveal: state.ttsMode === "browser",
+    };
+    const bodyEl = appendMessage(msgObj);
+    syncUI();
 
-    if (audioBytes) {
-      await playAudioBytes(audioBytes, data.audio_mime_type || "audio/wav", data.margaret_reply, bodyEl);
-    } else {
+    if (state.ttsMode === "browser") {
       speakWithBrowserTTS(data.margaret_reply, bodyEl);
+    } else {
+      setStatus("Speaking...", "Margaret is preparing her voice...", "speaking");
+      try {
+        const ttsRes = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: data.margaret_reply, mode: state.ttsMode }),
+        });
+        if (!ttsRes.ok) throw new Error("TTS failed");
+        const buf = await ttsRes.arrayBuffer();
+        msgObj.audioBytes = new Uint8Array(buf);
+        msgObj.audioMime = ttsRes.headers.get("content-type") || "audio/mpeg";
+        if (state.ttsMode === "gemini") {
+          state.usage.ttsInputTokens += Math.max(1, Math.ceil(data.margaret_reply.length / 4));
+          state.usage.ttsOutputTokens += 250;
+          syncUI();
+        }
+        await playAudioBytes(msgObj.audioBytes, msgObj.audioMime, data.margaret_reply, bodyEl);
+      } catch (ttsErr) {
+        console.warn("Neural TTS fallback to browser voice:", ttsErr);
+        speakWithBrowserTTS(data.margaret_reply, bodyEl);
+      }
     }
   } catch (err) {
     console.error("Turn error:", err);

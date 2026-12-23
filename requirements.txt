@@ -3,3 +3,4 @@ uvicorn[standard]>=0.32.0
 google-genai>=3.8.0
 python-dotenv>=1.0.1
 python-multipart>=0.0.12
+edge-tts>=7.0.0

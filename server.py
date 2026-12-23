@@ -4,8 +4,9 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import dotenv_values, load_dotenv
+import edge_tts
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from google import genai
 from pydantic import BaseModel
 
@@ -246,12 +247,6 @@ async def handle_turn(
     distress = bool(parsed.get("distress_detected", False))
     reply_text = parsed.get("margaret_reply", "")
 
-    audio_b64, audio_mime, tts_usage = (
-        synthesize_speech(reply_text)
-        if tts_mode == "gemini"
-        else (None, None, {"input_tokens": 0, "output_tokens": 0})
-    )
-
     return JSONResponse(
         {
             "interaction_id": interaction.id,
@@ -260,12 +255,43 @@ async def handle_turn(
             "trust_level": new_trust,
             "distress_detected": distress,
             "margaret_reply": reply_text,
-            "audio_base64": audio_b64,
-            "audio_mime_type": audio_mime,
             "chat_usage": chat_usage,
-            "tts_usage": tts_usage,
         }
     )
+
+
+class TtsRequest(BaseModel):
+    text: str
+    mode: str = "edge"
+
+
+@app.post("/api/tts")
+async def handle_tts(body: TtsRequest) -> Response:
+    """Synthesize Margaret's voice via $0 neural edge-tts or Gemini Cloud TTS."""
+    reply_text = body.text.strip()
+    if not reply_text:
+        raise HTTPException(status_code=400, detail="Text is required for TTS.")
+
+    if body.mode == "gemini":
+        audio_b64, audio_mime, _ = synthesize_speech(reply_text)
+        if audio_b64:
+            import base64
+
+            return Response(content=base64.b64decode(audio_b64), media_type=audio_mime or "audio/wav")
+
+    try:
+        comm = edge_tts.Communicate(reply_text, "en-GB-SoniaNeural", rate="-6%")
+        chunks: list[bytes] = []
+        async for msg in comm.stream():
+            if msg["type"] == "audio":
+                chunks.append(msg["data"])
+        audio_bytes = b"".join(chunks)
+        if audio_bytes:
+            return Response(content=audio_bytes, media_type="audio/mpeg")
+    except Exception as exc:
+        print(f"edge-tts warning: {exc}")
+
+    raise HTTPException(status_code=502, detail="TTS unavailable")
 
 
 class FeedbackRequest(BaseModel):
