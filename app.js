@@ -23,7 +23,7 @@ const COMFORT_MOODS = {
 };
 
 const state = {
-  ttsMode: "gemini",
+  ttsMode: "browser",
   trustLevel: 2,
   distressTriggered: false,
   previousInteractionId: null,
@@ -88,8 +88,11 @@ const el = {
 };
 
 function init() {
-  state.ttsMode = localStorage.getItem("margaret_tts_mode") || "gemini";
+  state.ttsMode = localStorage.getItem("margaret_tts_mode") || "browser";
   el.ttsModeSelect.value = state.ttsMode;
+  if (window.speechSynthesis) {
+    window.speechSynthesis.getVoices();
+  }
   bindEvents();
   syncUI();
 }
@@ -506,6 +509,26 @@ function stopCurrentAudio() {
   }
 }
 
+function pickWarmFemaleVoice() {
+  if (!window.speechSynthesis) return null;
+  const voices = window.speechSynthesis.getVoices();
+  const preferred = [
+    "Google UK English Female",
+    "Microsoft Sonia",
+    "Microsoft Libby",
+    "Microsoft Hazel",
+    "Microsoft Zira",
+    "Samantha",
+    "Karen",
+    "Victoria",
+  ];
+  for (const name of preferred) {
+    const match = voices.find((v) => v.name.includes(name));
+    if (match) return match;
+  }
+  return voices.find((v) => v.lang.startsWith("en")) || null;
+}
+
 function speakWithBrowserTTS(text, targetBodyEl = null) {
   if (!window.speechSynthesis) {
     if (targetBodyEl) targetBodyEl.textContent = text;
@@ -513,8 +536,10 @@ function speakWithBrowserTTS(text, targetBodyEl = null) {
   }
   stopCurrentAudio();
   const utter = new SpeechSynthesisUtterance(text);
-  utter.rate = 0.92;
-  utter.pitch = 0.95;
+  const voice = pickWarmFemaleVoice();
+  if (voice) utter.voice = voice;
+  utter.rate = 0.90;
+  utter.pitch = 0.96;
   setStatus("Speaking...", "Margaret is speaking...", "speaking");
 
   if (targetBodyEl) {

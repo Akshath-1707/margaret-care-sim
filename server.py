@@ -133,23 +133,16 @@ def extract_usage(interaction: Any, fallback_in: int, fallback_out: int) -> dict
     return {"input_tokens": int(in_tok), "output_tokens": int(out_tok)}
 
 
-def synthesize_speech(reply_text: str, trust_level: int, distress: bool) -> tuple[str | None, str | None, dict[str, int]]:
-    """Generate natural spoken WAV audio via Gemini TTS (v1beta)."""
+def synthesize_speech(reply_text: str) -> tuple[str | None, str | None, dict[str, int]]:
+    """Generate spoken WAV audio via Gemini TTS (v1beta) using only the reply text."""
     if not reply_text:
         return None, None, {"input_tokens": 0, "output_tokens": 0}
-
-    if distress:
-        cue = "Speak calmly and reassuringly as a supportive trainer."
-    elif trust_level <= 2:
-        cue = "Speak softly as a hesitant, slightly tired 82-year-old woman with natural pauses."
-    else:
-        cue = "Speak warmly and gently as an 82-year-old woman feeling comfortable, with natural pacing."
 
     try:
         tts_client = get_client(api_version="v1beta")
         tts_interaction = tts_client.interactions.create(
             model=TTS_MODEL,
-            input=f"{cue} Say: {reply_text}",
+            input=reply_text,
             response_modalities=["audio"],
             generation_config={"speech_config": [{"voice": "achernar", "language": "en-US"}]},
         )
@@ -254,7 +247,7 @@ async def handle_turn(
     reply_text = parsed.get("margaret_reply", "")
 
     audio_b64, audio_mime, tts_usage = (
-        synthesize_speech(reply_text, new_trust, distress)
+        synthesize_speech(reply_text)
         if tts_mode == "gemini"
         else (None, None, {"input_tokens": 0, "output_tokens": 0})
     )
