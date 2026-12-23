@@ -1,4 +1,4 @@
-// Approximate pricing (USD per 1M tokens) for live session cost estimation
+// Estimated API rates (USD per 1M tokens) for transparent cost tracking
 const PRICING = {
   chatInputPer1M: 0.10,
   chatOutputPer1M: 0.40,
@@ -6,13 +6,28 @@ const PRICING = {
   ttsOutputAudioPer1M: 6.00,
 };
 
-// Application state (API key lives securely on the server via .env / Render env vars)
+const TONE_LABELS = {
+  patient_respectful: "Patient & Respectful",
+  neutral: "Neutral",
+  rushed: "Rushed",
+  forceful: "Forceful",
+  distressed: "Distressed",
+};
+
+const COMFORT_MOODS = {
+  1: "Guarded",
+  2: "Hesitant",
+  3: "Uncertain",
+  4: "Warming Up",
+  5: "Comfortable",
+};
+
 const state = {
   ttsMode: "gemini",
   trustLevel: 2,
   distressTriggered: false,
   previousInteractionId: null,
-  history: [], // { role: 'student' | 'margaret' | 'system', text, tone?, audioUrl? }
+  history: [],
   isBusy: false,
   isRecording: false,
   mediaRecorder: null,
@@ -22,8 +37,8 @@ const state = {
   audioChunks: [],
   recStartTime: 0,
   recTimerInterval: null,
-  playerAudio: new Audio(),
-  audioUnlocked: false,
+  audioCtx: null,
+  activeSource: null,
   usage: {
     turns: 0,
     chatInputTokens: 0,
@@ -33,7 +48,6 @@ const state = {
   },
 };
 
-// DOM Elements
 const el = {
   distressBanner: document.getElementById("distressBanner"),
   trustDots: document.getElementById("trustDots"),
@@ -87,12 +101,13 @@ function bindEvents() {
   });
 
   el.micBtn.addEventListener("click", () => {
-    unlockAudio();
+    unlockWebAudio();
     toggleRecording();
   });
+
   el.textForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    unlockAudio();
+    unlockWebAudio();
     const txt = el.textInput.value.trim();
     if (!txt || state.isBusy || state.distressTriggered) return;
     el.textInput.value = "";
@@ -109,6 +124,17 @@ function bindEvents() {
   el.closeFeedbackFooterBtn.addEventListener("click", () => el.feedbackModal.close());
 }
 
+function unlockWebAudio() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+  if (!state.audioCtx) {
+    state.audioCtx = new AudioCtx();
+  }
+  if (state.audioCtx.state === "suspended") {
+    state.audioCtx.resume().catch(() => {});
+  }
+}
+
 function syncUI() {
   el.distressBanner.classList.toggle("hidden", !state.distressTriggered);
 
@@ -122,21 +148,16 @@ function syncUI() {
 
   const dots = el.trustDots.querySelectorAll(".dot");
   dots.forEach((d, idx) => d.classList.toggle("active", idx < state.trustLevel));
-  const moods = {
-    1: "Guarded",
-    2: "Hesitant",
-    3: "Uncertain",
-    4: "Warming Up",
-    5: "Trusting",
-  };
-  el.trustMood.textContent = state.distressTriggered ? "Paused" : moods[state.trustLevel];
+  el.trustDots.setAttribute("aria-label", `Comfort level ${state.trustLevel} of 5`);
+  el.trustMood.textContent = state.distressTriggered ? "Paused" : COMFORT_MOODS[state.trustLevel];
 
   const totalCost = computeTotalCost();
   el.turnCount.textContent = String(state.usage.turns);
   el.sessionCost.textContent = `$${totalCost.toFixed(4)}`;
-  const totalIn = state.usage.chatInputTokens + state.usage.ttsInputTokens;
-  const totalOut = state.usage.chatOutputTokens + state.usage.ttsOutputTokens;
-  el.usageDetail.textContent = `${totalIn} in / ${totalOut} out tokens`;
+  el.usageDetail.textContent =
+    state.usage.turns === 0
+      ? "Low-cost mode active"
+      : `~${(totalCost * 100).toFixed(2)}¢ this session`;
 }
 
 function setStatus(badge, detail, ringMode = "") {
@@ -155,24 +176,6 @@ function computeTotalCost() {
   );
 }
 
-function unlockAudio() {
-  if (state.audioUnlocked) return;
-  try {
-    // Silent 1-frame WAV unlock so async audio playback after fetch works on Chrome/Safari/mobile
-    state.playerAudio.src =
-      "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-    const p = state.playerAudio.play();
-    if (p && p.then) {
-      p.then(() => {
-        state.playerAudio.pause();
-        state.audioUnlocked = true;
-      }).catch(() => {});
-    }
-  } catch {
-    // ignore
-  }
-}
-
 async function toggleRecording() {
   if (state.isRecording) {
     stopRecording();
@@ -183,12 +186,11 @@ async function toggleRecording() {
 
 async function startRecording() {
   if (!navigator.mediaDevices?.getUserMedia) {
-    alert("Microphone recording is not supported in this browser. Please use Chrome/Safari or the text box below.");
+    alert("Microphone recording is not supported in this browser. Please use Chrome/Safari or type below.");
     return;
   }
 
   stopCurrentAudio();
-  // Start live speech-to-text immediately in the user-gesture handler
   startLiveTranscription();
 
   try {
@@ -253,7 +255,7 @@ async function startRecording() {
     console.error("Mic error:", err);
     stopLiveTranscription();
     el.liveDraftBox.classList.add("hidden");
-    setStatus("Mic Blocked", "Please allow microphone access or use the text box below.");
+    setStatus("Mic Blocked", "Please allow microphone access or type in the box below.");
   }
 }
 
@@ -262,7 +264,7 @@ function startLiveTranscription() {
   state.liveFinalText = "";
   state.liveInterimText = "";
   el.liveDraftBox.classList.remove("hidden");
-  el.liveDraftText.textContent = "Listening... (live words will appear here)";
+  el.liveDraftText.textContent = "Listening... (your words will appear here)";
   el.textInput.value = "";
   el.textInput.placeholder = "Listening... your words will appear here as you speak";
 
@@ -290,10 +292,7 @@ function startLiveTranscription() {
       renderLiveDraft();
     };
 
-    rec.onerror = (e) => {
-      console.warn("Live SpeechRecognition warning:", e.error);
-    };
-
+    rec.onerror = (e) => console.warn("Live speech recognition warning:", e.error);
     rec.start();
     state.speechRec = rec;
   } catch (err) {
@@ -308,7 +307,7 @@ function renderLiveDraft() {
 
   el.liveDraftText.innerHTML = "";
   if (!combined) {
-    el.liveDraftText.textContent = "Listening... (live words will appear here)";
+    el.liveDraftText.textContent = "Listening... (your words will appear here)";
     return;
   }
   if (state.liveFinalText) {
@@ -384,35 +383,23 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
       tone: data.observed_tone,
     });
 
-    let audioUrl = null;
-    if (data.audio_base64) {
-      const byteChars = atob(data.audio_base64);
-      const byteArray = new Uint8Array(byteChars.length);
-      for (let i = 0; i < byteChars.length; i++) {
-        byteArray[i] = byteChars.charCodeAt(i);
-      }
-      const blob = new Blob([byteArray], { type: data.audio_mime_type || "audio/wav" });
-      audioUrl = URL.createObjectURL(blob);
-    }
-
+    const audioBytes = data.audio_base64 ? base64ToUint8Array(data.audio_base64) : null;
     const bodyEl = appendMessage({
       role: data.distress_detected ? "system" : "margaret",
       text: data.margaret_reply,
-      audioUrl,
+      audioBytes,
+      audioMime: data.audio_mime_type || "audio/wav",
       streamReveal: true,
     });
 
-    if (audioUrl) {
-      playAudioUrl(audioUrl, data.margaret_reply, bodyEl);
+    if (audioBytes) {
+      await playAudioBytes(audioBytes, data.audio_mime_type || "audio/wav", data.margaret_reply, bodyEl);
     } else {
       speakWithBrowserTTS(data.margaret_reply, bodyEl);
     }
   } catch (err) {
     console.error("Turn error:", err);
-    appendMessage({
-      role: "system",
-      text: `Error: ${err.message || "Could not reach server."}`,
-    });
+    appendMessage({ role: "system", text: `Error: ${err.message || "Could not reach server."}` });
     setStatus("Error", "Please try again.");
   } finally {
     state.isBusy = false;
@@ -423,59 +410,96 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
   }
 }
 
-function playAudioUrl(url, fullText = "", targetBodyEl = null) {
+function base64ToUint8Array(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function playAudioBytes(bytes, mimeType, fullText, targetBodyEl) {
   stopCurrentAudio();
-  const audio = state.playerAudio;
-  audio.src = url;
+  unlockWebAudio();
   setStatus("Speaking...", "Margaret is speaking...", "speaking");
 
-  let rafId = null;
-  const syncText = () => {
-    if (!targetBodyEl || !fullText) return;
-    if (audio.duration && Number.isFinite(audio.duration) && audio.duration > 0) {
-      const progress = Math.min(1, audio.currentTime / (audio.duration * 0.94));
-      const charCount = Math.max(1, Math.floor(fullText.length * progress));
-      targetBodyEl.textContent = fullText.slice(0, charCount);
-      el.transcriptList.scrollTop = el.transcriptList.scrollHeight;
-    }
-    if (!audio.paused && !audio.ended) {
-      rafId = requestAnimationFrame(syncText);
-    }
-  };
+  // Prefer Web Audio API (most reliable across Chrome/Safari/mobile once unlocked)
+  if (state.audioCtx) {
+    try {
+      if (state.audioCtx.state === "suspended") {
+        await state.audioCtx.resume();
+      }
+      const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      const audioBuffer = await state.audioCtx.decodeAudioData(bufferCopy);
+      const source = state.audioCtx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(state.audioCtx.destination);
+      state.activeSource = source;
 
-  if (targetBodyEl && fullText) {
-    targetBodyEl.classList.add("typing-cursor");
-    targetBodyEl.textContent = "";
-    audio.onplay = () => {
-      rafId = requestAnimationFrame(syncText);
-    };
-  } else {
-    audio.onplay = null;
+      const startTime = state.audioCtx.currentTime;
+      const duration = Math.max(0.4, audioBuffer.duration);
+      let rafId = null;
+
+      if (targetBodyEl && fullText) {
+        targetBodyEl.classList.add("typing-cursor");
+        targetBodyEl.textContent = "";
+        const syncText = () => {
+          if (state.activeSource !== source) return;
+          const elapsed = state.audioCtx.currentTime - startTime;
+          const progress = Math.min(1, elapsed / (duration * 0.94));
+          targetBodyEl.textContent = fullText.slice(0, Math.max(1, Math.floor(fullText.length * progress)));
+          el.transcriptList.scrollTop = el.transcriptList.scrollHeight;
+          if (progress < 1) rafId = requestAnimationFrame(syncText);
+        };
+        rafId = requestAnimationFrame(syncText);
+      }
+
+      source.onended = () => {
+        if (rafId) cancelAnimationFrame(rafId);
+        if (state.activeSource === source) state.activeSource = null;
+        if (targetBodyEl && fullText) {
+          targetBodyEl.textContent = fullText;
+          targetBodyEl.classList.remove("typing-cursor");
+        }
+        if (!state.isBusy) setStatus("Ready", "Click the microphone button to reply.");
+      };
+
+      source.start(0);
+      return;
+    } catch (err) {
+      console.warn("Web Audio playback failed, trying HTMLAudio fallback:", err);
+    }
   }
 
+  // Fallback to standard HTMLAudioElement
+  const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+  const audio = new Audio(blobUrl);
   audio.onended = () => {
-    if (rafId) cancelAnimationFrame(rafId);
+    URL.revokeObjectURL(blobUrl);
     if (targetBodyEl && fullText) {
       targetBodyEl.textContent = fullText;
       targetBodyEl.classList.remove("typing-cursor");
     }
     if (!state.isBusy) setStatus("Ready", "Click the microphone button to reply.");
   };
-
-  audio.play().catch((e) => {
-    if (rafId) cancelAnimationFrame(rafId);
+  audio.play().catch(() => {
     if (targetBodyEl && fullText) {
       targetBodyEl.textContent = fullText;
       targetBodyEl.classList.remove("typing-cursor");
     }
-    console.warn("Audio autoplay blocked:", e);
-    setStatus("Tap Replay", "Your browser blocked autoplay—tap 🔊 Replay on Margaret's message.");
+    setStatus("Tap Replay", "Tap 🔊 Replay on Margaret's message to hear her voice.");
   });
 }
 
 function stopCurrentAudio() {
-  if (state.playerAudio && !state.playerAudio.paused) {
-    state.playerAudio.pause();
+  if (state.activeSource) {
+    try {
+      state.activeSource.stop();
+    } catch {
+      // ignore
+    }
+    state.activeSource = null;
   }
   if (window.speechSynthesis) {
     window.speechSynthesis.cancel();
@@ -491,7 +515,7 @@ function speakWithBrowserTTS(text, targetBodyEl = null) {
   const utter = new SpeechSynthesisUtterance(text);
   utter.rate = 0.92;
   utter.pitch = 0.95;
-  setStatus("Speaking...", "Margaret is speaking (Browser TTS)...", "speaking");
+  setStatus("Speaking...", "Margaret is speaking...", "speaking");
 
   if (targetBodyEl) {
     targetBodyEl.classList.add("typing-cursor");
@@ -534,7 +558,7 @@ function appendMessage(msg) {
   if (msg.tone) {
     const toneTag = document.createElement("span");
     toneTag.className = `tone-tag tone-${msg.tone}`;
-    toneTag.textContent = msg.tone.replace("_", " ");
+    toneTag.textContent = TONE_LABELS[msg.tone] || msg.tone;
     meta.appendChild(toneTag);
   }
 
@@ -547,7 +571,8 @@ function appendMessage(msg) {
     replayBtn.className = "replay-btn";
     replayBtn.textContent = "🔊 Replay";
     replayBtn.addEventListener("click", () => {
-      if (msg.audioUrl) playAudioUrl(msg.audioUrl, msg.text, body);
+      unlockWebAudio();
+      if (msg.audioBytes) playAudioBytes(msg.audioBytes, msg.audioMime, msg.text, body);
       else speakWithBrowserTTS(msg.text, body);
     });
     meta.appendChild(replayBtn);
@@ -594,9 +619,8 @@ async function requestEndFeedback() {
 
     const totalCost = computeTotalCost();
     el.feedbackCostBox.textContent =
-      `Session Cost Estimate: $${totalCost.toFixed(4)} across ${state.usage.turns} turns ` +
-      `(Chat: ${state.usage.chatInputTokens} in / ${state.usage.chatOutputTokens} out tokens; ` +
-      `TTS: ${state.usage.ttsInputTokens} in / ${state.usage.ttsOutputTokens} out tokens).`;
+      `Estimated Session Cost: $${totalCost.toFixed(4)} across ${state.usage.turns} ` +
+      `${state.usage.turns === 1 ? "reply" : "replies"}.`;
 
     el.feedbackLoading.classList.add("hidden");
     el.feedbackContent.classList.remove("hidden");
@@ -613,9 +637,6 @@ function resetSession() {
   state.trustLevel = 2;
   state.distressTriggered = false;
   state.previousInteractionId = null;
-  state.history.forEach((m) => {
-    if (m.audioUrl) URL.revokeObjectURL(m.audioUrl);
-  });
   state.history = [];
   state.usage = {
     turns: 0,
