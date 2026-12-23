@@ -291,11 +291,17 @@ async function startRecording() {
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-      ? "audio/webm;codecs=opus"
-      : "audio/webm";
-
-    state.mediaRecorder = new MediaRecorder(stream, { mimeType });
+    const candidateTypes = [
+      "audio/webm;codecs=opus",
+      "audio/webm",
+      "audio/mp4",
+      "audio/ogg;codecs=opus",
+    ];
+    const supportedType = candidateTypes.find((t) => MediaRecorder.isTypeSupported(t));
+    state.mediaRecorder = supportedType
+      ? new MediaRecorder(stream, { mimeType: supportedType })
+      : new MediaRecorder(stream);
+    const recordedMime = (state.mediaRecorder.mimeType || supportedType || "audio/webm").split(";")[0];
     state.audioChunks = [];
 
     state.mediaRecorder.ondataavailable = (e) => {
@@ -309,13 +315,13 @@ async function startRecording() {
       el.micBtn.classList.remove("recording");
       el.micBtnLabel.textContent = "Click to Speak";
 
-      const blob = new Blob(state.audioChunks, { type: "audio/webm" });
+      const blob = new Blob(state.audioChunks, { type: recordedMime });
       if (blob.size < 800) {
         setStatus("Ready", "Audio was too short. Try speaking a bit longer.");
         syncUI();
         return;
       }
-      await processTurn({ audioBlob: blob });
+      await processTurn({ audioBlob: blob, audioMimeType: recordedMime });
     };
 
     state.mediaRecorder.start();
@@ -359,7 +365,7 @@ function blobToBase64(blob) {
   });
 }
 
-async function processTurn({ audioBlob = null, text = null }) {
+async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", text = null }) {
   state.isBusy = true;
   setStatus("Thinking...", "Margaret is listening and responding...");
   syncUI();
@@ -378,7 +384,7 @@ async function processTurn({ audioBlob = null, text = null }) {
         {
           type: "audio",
           data: base64Audio,
-          mime_type: "audio/webm",
+          mime_type: audioMimeType,
         },
       ];
     } else {
@@ -503,7 +509,10 @@ function playAudioUrl(url) {
   audio.onended = () => {
     if (!state.isBusy) setStatus("Ready", "Click the microphone button to reply.");
   };
-  audio.play().catch((e) => console.warn("Audio autoplay blocked:", e));
+  audio.play().catch((e) => {
+    console.warn("Audio autoplay blocked:", e);
+    setStatus("Tap Replay", "Your browser blocked autoplay—tap 🔊 Replay on Margaret's message.");
+  });
 }
 
 function stopCurrentAudio() {

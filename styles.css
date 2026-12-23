@@ -37,6 +37,7 @@ body {
   flex-direction: column;
   gap: 14px;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .topbar {
@@ -183,6 +184,7 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 12px 16px;
   border-radius: var(--radius);
@@ -213,8 +215,58 @@ h1 {
 }
 
 @media (max-width: 820px) {
+  .app-shell {
+    padding: 10px 12px 20px;
+    gap: 10px;
+  }
+
   .main-grid {
     grid-template-columns: 1fr;
+  }
+
+  /* Put chat controls first on mobile so users don't scroll past sidebar cards to speak */
+  .chat-panel {
+    order: 1;
+    height: 62dvh;
+    min-height: 360px;
+  }
+
+  .sidebar {
+    order: 2;
+  }
+
+  .topbar {
+    padding: 12px 14px;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .msg {
+    max-width: 92%;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar-actions {
+    gap: 8px;
+  }
+
+  .trust-pill {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .btn {
+    min-height: 42px;
+  }
+
+  .mic-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 48px;
   }
 }
 
@@ -313,7 +365,8 @@ h1 {
 .chat-panel {
   display: flex;
   flex-direction: column;
-  height: 620px;
+  height: min(640px, 70dvh);
+  min-height: 400px;
   padding: 0;
   overflow: hidden;
 }
@@ -458,10 +511,11 @@ h1 {
 
 .text-fallback input {
   flex: 1;
+  min-width: 0;
   padding: 9px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 
 /* Modals */
