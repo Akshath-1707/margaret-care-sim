@@ -341,10 +341,20 @@ function stopLiveTranscription() {
 }
 
 function stopRecording() {
-  if (state.mediaRecorder && state.isRecording) {
-    state.isRecording = false;
-    stopLiveTranscription();
-    state.mediaRecorder.stop();
+  state.isRecording = false;
+  stopLiveTranscription();
+  if (state.mediaRecorder && state.mediaRecorder.state !== "inactive") {
+    try {
+      state.mediaRecorder.stop();
+    } catch {
+      syncUI();
+    }
+  } else {
+    clearInterval(state.recTimerInterval);
+    el.recTimer.classList.add("hidden");
+    el.micBtn.classList.remove("recording");
+    el.micBtnLabel.textContent = "Click to Speak";
+    syncUI();
   }
 }
 
@@ -366,7 +376,10 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
       form.append("text", text);
     }
 
-    const res = await fetch("/api/turn", { method: "POST", body: form });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    const res = await fetch("/api/turn", { method: "POST", body: form, signal: controller.signal });
+    clearTimeout(timer);
     const data = await res.json();
     if (!res.ok) {
       throw new Error(data.detail || `Server error (${res.status})`);
@@ -395,32 +408,15 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
       streamReveal: state.ttsMode === "browser",
     };
     const bodyEl = appendMessage(msgObj);
+
+    // Unlock controls immediately so the student can reply right away
+    state.isBusy = false;
     syncUI();
 
     if (state.ttsMode === "browser") {
       speakWithBrowserTTS(data.margaret_reply, bodyEl);
     } else {
-      setStatus("Speaking...", "Margaret is preparing her voice...", "speaking");
-      try {
-        const ttsRes = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: data.margaret_reply, mode: state.ttsMode }),
-        });
-        if (!ttsRes.ok) throw new Error("TTS failed");
-        const buf = await ttsRes.arrayBuffer();
-        msgObj.audioBytes = new Uint8Array(buf);
-        msgObj.audioMime = ttsRes.headers.get("content-type") || "audio/mpeg";
-        if (state.ttsMode === "gemini") {
-          state.usage.ttsInputTokens += Math.max(1, Math.ceil(data.margaret_reply.length / 4));
-          state.usage.ttsOutputTokens += 250;
-          syncUI();
-        }
-        await playAudioBytes(msgObj.audioBytes, msgObj.audioMime, data.margaret_reply, bodyEl);
-      } catch (ttsErr) {
-        console.warn("Neural TTS fallback to browser voice:", ttsErr);
-        speakWithBrowserTTS(data.margaret_reply, bodyEl);
-      }
+      playNaturalVoiceAsync(msgObj, bodyEl);
     }
   } catch (err) {
     console.error("Turn error:", err);
@@ -432,6 +428,34 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
       setStatus("Ready", "Click the microphone button to reply.");
     }
     syncUI();
+  }
+}
+
+async function playNaturalVoiceAsync(msgObj, bodyEl) {
+  setStatus("Speaking...", "Margaret is preparing her voice...", "speaking");
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    const ttsRes = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: msgObj.text, mode: state.ttsMode }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!ttsRes.ok) throw new Error("TTS failed");
+    const buf = await ttsRes.arrayBuffer();
+    msgObj.audioBytes = new Uint8Array(buf);
+    msgObj.audioMime = ttsRes.headers.get("content-type") || "audio/mpeg";
+    if (state.ttsMode === "gemini") {
+      state.usage.ttsInputTokens += Math.max(1, Math.ceil(msgObj.text.length / 4));
+      state.usage.ttsOutputTokens += 250;
+      syncUI();
+    }
+    await playAudioBytes(msgObj.audioBytes, msgObj.audioMime, msgObj.text, bodyEl);
+  } catch (ttsErr) {
+    console.warn("Neural TTS fallback to browser voice:", ttsErr);
+    speakWithBrowserTTS(msgObj.text, bodyEl);
   }
 }
 
