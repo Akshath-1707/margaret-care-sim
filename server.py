@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from google import genai
@@ -74,7 +74,19 @@ FEEDBACK_SCHEMA = {
 
 
 def get_client() -> genai.Client:
-    api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    api_key = (
+        os.getenv("GEMINI_API_KEY")
+        or os.getenv("GOOGLE_API_KEY")
+        or os.getenv("gemini_api_key")
+        or os.getenv("google_api_key")
+    )
+    if not api_key and (BASE_DIR / ".env").exists():
+        raw_env = dotenv_values(BASE_DIR / ".env")
+        for k, v in raw_env.items():
+            clean_k = k.strip().strip('"').strip("'").upper()
+            if clean_k in {"GEMINI_API_KEY", "GOOGLE_API_KEY"} and v:
+                api_key = v.strip().strip('"').strip("'")
+                break
     if not api_key:
         raise HTTPException(
             status_code=500,
