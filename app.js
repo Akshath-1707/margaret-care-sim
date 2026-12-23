@@ -99,6 +99,9 @@ const state = {
   isBusy: false,
   isRecording: false,
   mediaRecorder: null,
+  speechRec: null,
+  liveFinalText: "",
+  liveInterimText: "",
   audioChunks: [],
   recStartTime: 0,
   recTimerInterval: null,
@@ -130,6 +133,8 @@ const el = {
   usageDetail: document.getElementById("usageDetail"),
   transcriptList: document.getElementById("transcriptList"),
   emptyState: document.getElementById("emptyState"),
+  liveDraftBox: document.getElementById("liveDraftBox"),
+  liveDraftText: document.getElementById("liveDraftText"),
   micBtn: document.getElementById("micBtn"),
   micBtnLabel: document.getElementById("micBtnLabel"),
   recTimer: document.getElementById("recTimer"),
@@ -310,10 +315,14 @@ async function startRecording() {
 
     state.mediaRecorder.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
+      stopLiveTranscription();
       clearInterval(state.recTimerInterval);
       el.recTimer.classList.add("hidden");
       el.micBtn.classList.remove("recording");
       el.micBtnLabel.textContent = "Click to Speak";
+
+      const capturedHint = `${state.liveFinalText} ${state.liveInterimText}`.trim();
+      el.liveDraftBox.classList.add("hidden");
 
       const blob = new Blob(state.audioChunks, { type: recordedMime });
       if (blob.size < 800) {
@@ -321,12 +330,13 @@ async function startRecording() {
         syncUI();
         return;
       }
-      await processTurn({ audioBlob: blob, audioMimeType: recordedMime });
+      await processTurn({ audioBlob: blob, audioMimeType: recordedMime, liveTranscriptHint: capturedHint });
     };
 
     state.mediaRecorder.start();
     state.isRecording = true;
     state.recStartTime = Date.now();
+    startLiveTranscription();
     el.micBtn.classList.add("recording");
     el.micBtnLabel.textContent = "Stop & Send";
     el.recTimer.classList.remove("hidden");
@@ -346,9 +356,83 @@ async function startRecording() {
   }
 }
 
+function startLiveTranscription() {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  state.liveFinalText = "";
+  state.liveInterimText = "";
+  el.liveDraftBox.classList.remove("hidden");
+  el.liveDraftText.textContent = "Listening... (live words will appear here)";
+
+  if (!SpeechRec) return;
+
+  try {
+    const rec = new SpeechRec();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = "en-US";
+
+    rec.onresult = (event) => {
+      let finals = "";
+      let interim = "";
+      for (let i = 0; i < event.results.length; i++) {
+        const res = event.results[i];
+        if (res.isFinal) {
+          finals += res[0].transcript + " ";
+        } else {
+          interim += res[0].transcript;
+        }
+      }
+      state.liveFinalText = finals.trim();
+      state.liveInterimText = interim.trim();
+      renderLiveDraft();
+    };
+
+    rec.onerror = (e) => {
+      // Non-fatal: MediaRecorder audio still goes to Gemini
+      console.warn("Live SpeechRecognition warning:", e.error);
+    };
+
+    rec.start();
+    state.speechRec = rec;
+  } catch (err) {
+    console.warn("Could not start live transcription:", err);
+  }
+}
+
+function renderLiveDraft() {
+  el.liveDraftText.innerHTML = "";
+  if (!state.liveFinalText && !state.liveInterimText) {
+    el.liveDraftText.textContent = "Listening... (live words will appear here)";
+    return;
+  }
+  if (state.liveFinalText) {
+    const finalSpan = document.createElement("span");
+    finalSpan.textContent = state.liveFinalText + (state.liveInterimText ? " " : "");
+    el.liveDraftText.appendChild(finalSpan);
+  }
+  if (state.liveInterimText) {
+    const interimSpan = document.createElement("span");
+    interimSpan.className = "live-interim";
+    interimSpan.textContent = state.liveInterimText;
+    el.liveDraftText.appendChild(interimSpan);
+  }
+}
+
+function stopLiveTranscription() {
+  if (state.speechRec) {
+    try {
+      state.speechRec.stop();
+    } catch {
+      // ignore if already stopped
+    }
+    state.speechRec = null;
+  }
+}
+
 function stopRecording() {
   if (state.mediaRecorder && state.isRecording) {
     state.isRecording = false;
+    stopLiveTranscription();
     state.mediaRecorder.stop();
   }
 }
@@ -365,7 +449,7 @@ function blobToBase64(blob) {
   });
 }
 
-async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", text = null }) {
+async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liveTranscriptHint = "", text = null }) {
   state.isBusy = true;
   setStatus("Thinking...", "Margaret is listening and responding...");
   syncUI();
@@ -379,7 +463,9 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", tex
       inputPayload = [
         {
           type: "text",
-          text: "Transcribe the student's spoken audio, evaluate their vocal tone/pacing, and respond in character as Margaret (or step out of character if distressed).",
+          text:
+            "Transcribe the student's spoken audio, evaluate their vocal tone/pacing, and respond in character as Margaret (or step out of character if distressed)." +
+            (liveTranscriptHint ? ` (Browser live-caption hint: "${liveTranscriptHint}")` : ""),
         },
         {
           type: "audio",
@@ -429,16 +515,17 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", tex
     setStatus("Speaking...", "Margaret is replying...", "speaking");
     const audioUrl = await synthesizeVoice(ai, parsed.margaret_reply);
 
-    appendMessage({
+    const bodyEl = appendMessage({
       role: parsed.distress_detected ? "system" : "margaret",
       text: parsed.margaret_reply,
       audioUrl,
+      streamReveal: true,
     });
 
     if (audioUrl) {
-      playAudioUrl(audioUrl);
+      playAudioUrl(audioUrl, parsed.margaret_reply, bodyEl);
     } else {
-      speakWithBrowserTTS(parsed.margaret_reply);
+      speakWithBrowserTTS(parsed.margaret_reply, bodyEl);
     }
   } catch (err) {
     console.error("Turn error:", err);
@@ -459,10 +546,16 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", tex
 async function synthesizeVoice(ai, text) {
   if (state.ttsMode !== "gemini") return null;
 
+  const moodCue = state.distressTriggered
+    ? "Speak calmly, warmly, and reassuringly as a supportive trainer."
+    : state.trustLevel <= 2
+      ? "Speak softly as a hesitant, slightly tired 82-year-old woman with natural pauses."
+      : "Speak warmly and gently as an 82-year-old woman who is starting to feel comfortable, with natural human pacing.";
+
   try {
     const ttsInteraction = await ai.interactions.create({
       model: TTS_MODEL,
-      input: `Speak gently and naturally as an 82-year-old woman: ${text}`,
+      input: `${moodCue} Say: ${text}`,
       response_modalities: ["audio"],
       generation_config: {
         speech_config: [{ voice: "achernar", language: "en-US" }],
@@ -501,15 +594,49 @@ function recordUsage(interaction, kind, fallbackIn, fallbackOut) {
   }
 }
 
-function playAudioUrl(url) {
+function playAudioUrl(url, fullText = "", targetBodyEl = null) {
   stopCurrentAudio();
   const audio = new Audio(url);
   state.currentAudio = audio;
   setStatus("Speaking...", "Margaret is speaking...", "speaking");
+
+  let rafId = null;
+  const syncText = () => {
+    if (!targetBodyEl || !fullText) return;
+    if (audio.duration && Number.isFinite(audio.duration) && audio.duration > 0) {
+      const progress = Math.min(1, audio.currentTime / (audio.duration * 0.94));
+      const charCount = Math.max(1, Math.floor(fullText.length * progress));
+      targetBodyEl.textContent = fullText.slice(0, charCount);
+      el.transcriptList.scrollTop = el.transcriptList.scrollHeight;
+    }
+    if (!audio.paused && !audio.ended) {
+      rafId = requestAnimationFrame(syncText);
+    }
+  };
+
+  if (targetBodyEl && fullText) {
+    targetBodyEl.classList.add("typing-cursor");
+    targetBodyEl.textContent = "";
+    audio.onplay = () => {
+      rafId = requestAnimationFrame(syncText);
+    };
+  }
+
   audio.onended = () => {
+    if (rafId) cancelAnimationFrame(rafId);
+    if (targetBodyEl && fullText) {
+      targetBodyEl.textContent = fullText;
+      targetBodyEl.classList.remove("typing-cursor");
+    }
     if (!state.isBusy) setStatus("Ready", "Click the microphone button to reply.");
   };
+
   audio.play().catch((e) => {
+    if (rafId) cancelAnimationFrame(rafId);
+    if (targetBodyEl && fullText) {
+      targetBodyEl.textContent = fullText;
+      targetBodyEl.classList.remove("typing-cursor");
+    }
     console.warn("Audio autoplay blocked:", e);
     setStatus("Tap Replay", "Your browser blocked autoplay—tap 🔊 Replay on Margaret's message.");
   });
@@ -525,14 +652,35 @@ function stopCurrentAudio() {
   }
 }
 
-function speakWithBrowserTTS(text) {
-  if (!window.speechSynthesis) return;
+function speakWithBrowserTTS(text, targetBodyEl = null) {
+  if (!window.speechSynthesis) {
+    if (targetBodyEl) targetBodyEl.textContent = text;
+    return;
+  }
   stopCurrentAudio();
   const utter = new SpeechSynthesisUtterance(text);
   utter.rate = 0.92;
   utter.pitch = 0.95;
   setStatus("Speaking...", "Margaret is speaking (Browser TTS)...", "speaking");
+
+  if (targetBodyEl) {
+    targetBodyEl.classList.add("typing-cursor");
+    targetBodyEl.textContent = "";
+    utter.onboundary = (e) => {
+      if (typeof e.charIndex === "number") {
+        const nextSpace = text.indexOf(" ", e.charIndex + 1);
+        const end = nextSpace === -1 ? text.length : nextSpace;
+        targetBodyEl.textContent = text.slice(0, end);
+        el.transcriptList.scrollTop = el.transcriptList.scrollHeight;
+      }
+    };
+  }
+
   utter.onend = () => {
+    if (targetBodyEl) {
+      targetBodyEl.textContent = text;
+      targetBodyEl.classList.remove("typing-cursor");
+    }
     if (!state.isBusy) setStatus("Ready", "Click the microphone button to reply.");
   };
   window.speechSynthesis.speak(utter);
@@ -560,25 +708,26 @@ function appendMessage(msg) {
     meta.appendChild(toneTag);
   }
 
+  const body = document.createElement("div");
+  body.textContent = msg.streamReveal ? "" : msg.text;
+
   if (msg.role === "margaret") {
     const replayBtn = document.createElement("button");
     replayBtn.type = "button";
     replayBtn.className = "replay-btn";
     replayBtn.textContent = "🔊 Replay";
     replayBtn.addEventListener("click", () => {
-      if (msg.audioUrl) playAudioUrl(msg.audioUrl);
-      else speakWithBrowserTTS(msg.text);
+      if (msg.audioUrl) playAudioUrl(msg.audioUrl, msg.text, body);
+      else speakWithBrowserTTS(msg.text, body);
     });
     meta.appendChild(replayBtn);
   }
-
-  const body = document.createElement("div");
-  body.textContent = msg.text;
 
   div.appendChild(meta);
   div.appendChild(body);
   el.transcriptList.appendChild(div);
   el.transcriptList.scrollTop = el.transcriptList.scrollHeight;
+  return body;
 }
 
 async function requestEndFeedback() {

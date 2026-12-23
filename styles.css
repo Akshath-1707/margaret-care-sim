@@ -461,6 +461,57 @@ h1 {
   gap: 10px;
 }
 
+.live-draft {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  background: #eff6ff;
+  border: 1px dashed #93c5fd;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  color: #1e3a8a;
+  max-height: 90px;
+  overflow-y: auto;
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  margin-top: 6px;
+  flex-shrink: 0;
+  animation: pulseDot 1s ease-in-out infinite;
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.8); }
+}
+
+.live-draft-text {
+  flex: 1;
+  word-break: break-word;
+}
+
+.live-interim {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.typing-cursor::after {
+  content: "▍";
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--primary);
+  animation: blinkCursor 0.8s steps(2, start) infinite;
+}
+
+@keyframes blinkCursor {
+  to { opacity: 0; }
+}
+
 .mic-row {
   display: flex;
   justify-content: center;
