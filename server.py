@@ -73,7 +73,7 @@ FEEDBACK_SCHEMA = {
 }
 
 
-def get_client() -> genai.Client:
+def get_client(api_version: str | None = None) -> genai.Client:
     api_key = (
         os.getenv("GEMINI_API_KEY")
         or os.getenv("GOOGLE_API_KEY")
@@ -92,6 +92,8 @@ def get_client() -> genai.Client:
             status_code=500,
             detail="Server is missing GEMINI_API_KEY environment variable.",
         )
+    if api_version:
+        return genai.Client(api_key=api_key, http_options={"api_version": api_version})
     return genai.Client(api_key=api_key)
 
 
@@ -241,7 +243,8 @@ async def handle_turn(
             mood_cue = "Speak warmly and gently as an 82-year-old woman who is starting to feel comfortable, with natural human pacing."
 
         try:
-            tts_interaction = client.interactions.create(
+            tts_client = get_client(api_version="v1beta")
+            tts_interaction = tts_client.interactions.create(
                 model=TTS_MODEL,
                 input=f"{mood_cue} Say: {reply_text}",
                 response_modalities=["audio"],
@@ -254,8 +257,9 @@ async def handle_turn(
             if out_audio and getattr(out_audio, "data", None):
                 audio_b64 = out_audio.data
                 audio_out_mime = getattr(out_audio, "mime_type", None) or "audio/wav"
-        except Exception:
+        except Exception as tts_exc:
             # Non-fatal: frontend automatically falls back to browser speechSynthesis
+            print(f"Gemini TTS warning: {tts_exc}")
             audio_b64 = None
 
     return JSONResponse(

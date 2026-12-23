@@ -22,7 +22,8 @@ const state = {
   audioChunks: [],
   recStartTime: 0,
   recTimerInterval: null,
-  currentAudio: null,
+  playerAudio: new Audio(),
+  audioUnlocked: false,
   usage: {
     turns: 0,
     chatInputTokens: 0,
@@ -85,9 +86,13 @@ function bindEvents() {
     localStorage.setItem("margaret_tts_mode", state.ttsMode);
   });
 
-  el.micBtn.addEventListener("click", toggleRecording);
+  el.micBtn.addEventListener("click", () => {
+    unlockAudio();
+    toggleRecording();
+  });
   el.textForm.addEventListener("submit", (e) => {
     e.preventDefault();
+    unlockAudio();
     const txt = el.textInput.value.trim();
     if (!txt || state.isBusy || state.distressTriggered) return;
     el.textInput.value = "";
@@ -109,7 +114,9 @@ function syncUI() {
 
   const canInteract = !state.isBusy && !state.distressTriggered;
   el.micBtn.disabled = !canInteract && !state.isRecording;
-  el.textInput.disabled = !canInteract || state.isRecording;
+  el.textInput.disabled = !canInteract;
+  el.textInput.readOnly = state.isRecording;
+  el.textInput.classList.toggle("recording-input", state.isRecording);
   el.sendTextBtn.disabled = !canInteract || state.isRecording;
   el.endSessionBtn.disabled = state.history.length === 0 || state.isBusy;
 
@@ -148,6 +155,24 @@ function computeTotalCost() {
   );
 }
 
+function unlockAudio() {
+  if (state.audioUnlocked) return;
+  try {
+    // Silent 1-frame WAV unlock so async audio playback after fetch works on Chrome/Safari/mobile
+    state.playerAudio.src =
+      "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+    const p = state.playerAudio.play();
+    if (p && p.then) {
+      p.then(() => {
+        state.playerAudio.pause();
+        state.audioUnlocked = true;
+      }).catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+}
+
 async function toggleRecording() {
   if (state.isRecording) {
     stopRecording();
@@ -163,6 +188,8 @@ async function startRecording() {
   }
 
   stopCurrentAudio();
+  // Start live speech-to-text immediately in the user-gesture handler
+  startLiveTranscription();
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -193,6 +220,9 @@ async function startRecording() {
 
       const capturedHint = `${state.liveFinalText} ${state.liveInterimText}`.trim();
       el.liveDraftBox.classList.add("hidden");
+      el.textInput.value = "";
+      el.textInput.placeholder =
+        "Or type a message as a fallback (e.g. 'Good morning Margaret, how are you feeling today?')";
 
       const blob = new Blob(state.audioChunks, { type: recordedMime });
       if (blob.size < 800) {
@@ -206,7 +236,6 @@ async function startRecording() {
     state.mediaRecorder.start();
     state.isRecording = true;
     state.recStartTime = Date.now();
-    startLiveTranscription();
     el.micBtn.classList.add("recording");
     el.micBtnLabel.textContent = "Stop & Send";
     el.recTimer.classList.remove("hidden");
@@ -222,6 +251,8 @@ async function startRecording() {
     syncUI();
   } catch (err) {
     console.error("Mic error:", err);
+    stopLiveTranscription();
+    el.liveDraftBox.classList.add("hidden");
     setStatus("Mic Blocked", "Please allow microphone access or use the text box below.");
   }
 }
@@ -232,6 +263,8 @@ function startLiveTranscription() {
   state.liveInterimText = "";
   el.liveDraftBox.classList.remove("hidden");
   el.liveDraftText.textContent = "Listening... (live words will appear here)";
+  el.textInput.value = "";
+  el.textInput.placeholder = "Listening... your words will appear here as you speak";
 
   if (!SpeechRec) return;
 
@@ -269,8 +302,12 @@ function startLiveTranscription() {
 }
 
 function renderLiveDraft() {
+  const combined = `${state.liveFinalText} ${state.liveInterimText}`.trim();
+  el.textInput.value = combined;
+  el.textInput.scrollLeft = el.textInput.scrollWidth;
+
   el.liveDraftText.innerHTML = "";
-  if (!state.liveFinalText && !state.liveInterimText) {
+  if (!combined) {
     el.liveDraftText.textContent = "Listening... (live words will appear here)";
     return;
   }
@@ -388,8 +425,8 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
 
 function playAudioUrl(url, fullText = "", targetBodyEl = null) {
   stopCurrentAudio();
-  const audio = new Audio(url);
-  state.currentAudio = audio;
+  const audio = state.playerAudio;
+  audio.src = url;
   setStatus("Speaking...", "Margaret is speaking...", "speaking");
 
   let rafId = null;
@@ -412,6 +449,8 @@ function playAudioUrl(url, fullText = "", targetBodyEl = null) {
     audio.onplay = () => {
       rafId = requestAnimationFrame(syncText);
     };
+  } else {
+    audio.onplay = null;
   }
 
   audio.onended = () => {
@@ -435,9 +474,8 @@ function playAudioUrl(url, fullText = "", targetBodyEl = null) {
 }
 
 function stopCurrentAudio() {
-  if (state.currentAudio) {
-    state.currentAudio.pause();
-    state.currentAudio = null;
+  if (state.playerAudio && !state.playerAudio.paused) {
+    state.playerAudio.pause();
   }
   if (window.speechSynthesis) {
     window.speechSynthesis.cancel();

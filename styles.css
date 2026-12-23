@@ -578,6 +578,14 @@ h1 {
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 1rem;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.text-fallback input.recording-input {
+  border-color: var(--primary);
+  background: #eff6ff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+  color: #1e3a8a;
 }
 
 /* Modals */
