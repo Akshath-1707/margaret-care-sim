@@ -12,8 +12,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from gemini_service import extract_usage, get_client, synthesize_gemini_speech
-from prompts import (
+from backend.gemini_service import extract_usage, get_client, synthesize_gemini_speech
+from backend.prompts import (
     CHAT_MODEL,
     FEEDBACK_SCHEMA,
     FEEDBACK_SYSTEM_PROMPT,
@@ -21,11 +21,12 @@ from prompts import (
     build_margaret_prompt,
 )
 
-BASE_DIR = Path(__file__).resolve().parent
+ROOT_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = ROOT_DIR / "frontend"
 NO_CACHE = {"Cache-Control": "no-store, no-cache, must-revalidate"}
 
 app = FastAPI(title="Margaret Care Communication Practice")
-app.mount("/js", StaticFiles(directory=BASE_DIR / "js"), name="js")
+app.mount("/js", StaticFiles(directory=FRONTEND_DIR / "js"), name="js")
 
 
 @app.get("/api/health")
@@ -35,12 +36,12 @@ def health() -> dict[str, str]:
 
 @app.get("/")
 def serve_index() -> FileResponse:
-    return FileResponse(BASE_DIR / "index.html", headers=NO_CACHE)
+    return FileResponse(FRONTEND_DIR / "index.html", headers=NO_CACHE)
 
 
 @app.get("/styles.css")
 def serve_css() -> FileResponse:
-    return FileResponse(BASE_DIR / "styles.css", media_type="text/css", headers=NO_CACHE)
+    return FileResponse(FRONTEND_DIR / "styles.css", media_type="text/css", headers=NO_CACHE)
 
 
 @app.post("/api/turn")

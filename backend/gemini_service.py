@@ -8,10 +8,10 @@ from dotenv import dotenv_values, load_dotenv
 from fastapi import HTTPException
 from google import genai
 
-from prompts import TTS_MODEL
+from backend.prompts import TTS_MODEL
 
 load_dotenv()
-BASE_DIR = Path(__file__).resolve().parent
+ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
 def load_api_key() -> str:
@@ -21,7 +21,7 @@ def load_api_key() -> str:
         if val:
             return val.strip().strip('"').strip("'")
 
-    env_path = BASE_DIR / ".env"
+    env_path = ROOT_DIR / ".env"
     if env_path.exists():
         for k, v in dotenv_values(env_path).items():
             if k.strip().strip('"').strip("'").upper() in {"GEMINI_API_KEY", "GOOGLE_API_KEY"} and v:

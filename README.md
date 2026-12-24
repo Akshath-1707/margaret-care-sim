@@ -9,11 +9,16 @@ A lightweight web prototype where healthcare/aged-care students practice speakin
 - **Safety Guardrail:** Automatically steps out of character if the student appears genuinely distressed, pausing the simulation and directing them to a trainer.
 - **End-of-Session Feedback:** Evaluates **Communication**, **Consent**, and **Dignity** and logs token/cost usage.
 
+## Project Structure
+- `backend/` — FastAPI server (`server.py`), Gemini helpers (`gemini_service.py`), prompts/schemas (`prompts.py`)
+- `frontend/` — Web UI (`index.html`, `styles.css`, and `js/` ES modules)
+- `docs/` — One-page design note (`Margaret_Design_Note.docx`)
+
 ## Local Testing
 ```bash
 pip install -r requirements.txt
 # Add GEMINI_API_KEY=... to .env
-uvicorn server:app --host 0.0.0.0 --port 8765
+uvicorn backend.server:app --host 0.0.0.0 --port 8765
 ```
 Open `http://localhost:8765`.
 
