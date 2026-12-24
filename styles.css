@@ -472,38 +472,54 @@ h1 {
   gap: 10px;
 }
 
-.live-draft {
-  display: flex;
-  align-items: flex-start;
+.msg-live {
+  border-style: dashed;
+  border-color: #60a5fa;
+}
+
+.snap-typing-row {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
-  padding: 9px 12px;
-  background: #eff6ff;
-  border: 1px dashed #93c5fd;
-  border-radius: 10px;
-  font-size: 0.9rem;
-  color: #1e3a8a;
-  max-height: 90px;
-  overflow-y: auto;
 }
 
-.live-dot {
-  width: 8px;
-  height: 8px;
+.snap-avatar {
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
-  background: var(--danger);
-  margin-top: 6px;
-  flex-shrink: 0;
-  animation: pulseDot 1s ease-in-out infinite;
+  background: #e0e7ff;
+  display: grid;
+  place-items: center;
+  font-size: 1rem;
+  animation: snapBounce 1.2s ease-in-out infinite;
 }
 
-@keyframes pulseDot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(0.8); }
+@keyframes snapBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
 }
 
-.live-draft-text {
-  flex: 1;
-  word-break: break-word;
+.typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+}
+
+.typing-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #94a3b8;
+  animation: dotWave 1.2s infinite ease-in-out;
+}
+
+.typing-dots span:nth-child(2) { animation-delay: 0.18s; }
+.typing-dots span:nth-child(3) { animation-delay: 0.36s; }
+
+@keyframes dotWave {
+  0%, 80%, 100% { transform: scale(0.75); opacity: 0.45; }
+  40% { transform: scale(1.1); opacity: 1; }
 }
 
 .live-interim {

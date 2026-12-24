@@ -34,6 +34,7 @@ const state = {
   speechRec: null,
   liveFinalText: "",
   liveInterimText: "",
+  liveStudentBubble: null,
   audioChunks: [],
   recStartTime: 0,
   recTimerInterval: null,
@@ -63,8 +64,6 @@ const el = {
   usageDetail: document.getElementById("usageDetail"),
   transcriptList: document.getElementById("transcriptList"),
   emptyState: document.getElementById("emptyState"),
-  liveDraftBox: document.getElementById("liveDraftBox"),
-  liveDraftText: document.getElementById("liveDraftText"),
   micBtn: document.getElementById("micBtn"),
   micBtnLabel: document.getElementById("micBtnLabel"),
   recTimer: document.getElementById("recTimer"),
@@ -227,13 +226,16 @@ async function startRecording() {
       el.micBtnLabel.textContent = "Click to Speak";
 
       const capturedHint = `${state.liveFinalText} ${state.liveInterimText}`.trim();
-      el.liveDraftBox.classList.add("hidden");
       el.textInput.value = "";
       el.textInput.placeholder =
         "Or type a message as a fallback (e.g. 'Good morning Margaret, how are you feeling today?')";
 
       const blob = new Blob(state.audioChunks, { type: recordedMime });
       if (blob.size < 800) {
+        if (state.liveStudentBubble) {
+          state.liveStudentBubble.div.remove();
+          state.liveStudentBubble = null;
+        }
         setStatus("Ready", "Audio was too short. Try speaking a bit longer.");
         syncUI();
         return;
@@ -260,19 +262,47 @@ async function startRecording() {
   } catch (err) {
     console.error("Mic error:", err);
     stopLiveTranscription();
-    el.liveDraftBox.classList.add("hidden");
+    if (state.liveStudentBubble) {
+      state.liveStudentBubble.div.remove();
+      state.liveStudentBubble = null;
+    }
     setStatus("Mic Blocked", "Please allow microphone access or type in the box below.");
   }
+}
+
+function createLiveStudentBubble() {
+  el.emptyState.classList.add("hidden");
+  const div = document.createElement("div");
+  div.className = "msg msg-student msg-live";
+
+  const meta = document.createElement("div");
+  meta.className = "msg-meta";
+  const speaker = document.createElement("strong");
+  speaker.textContent = "You (Student)";
+  const badge = document.createElement("span");
+  badge.className = "tone-tag";
+  badge.textContent = "Listening...";
+  meta.appendChild(speaker);
+  meta.appendChild(badge);
+
+  const body = document.createElement("div");
+  body.className = "typing-cursor";
+  body.textContent = "Listening...";
+
+  div.appendChild(meta);
+  div.appendChild(body);
+  el.transcriptList.appendChild(div);
+  el.transcriptList.scrollTop = el.transcriptList.scrollHeight;
+  return { div, badge, body };
 }
 
 function startLiveTranscription() {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   state.liveFinalText = "";
   state.liveInterimText = "";
-  el.liveDraftBox.classList.remove("hidden");
-  el.liveDraftText.textContent = "Listening... (your words will appear here)";
+  state.liveStudentBubble = createLiveStudentBubble();
   el.textInput.value = "";
-  el.textInput.placeholder = "Listening... your words will appear here as you speak";
+  el.textInput.placeholder = "Listening... your words appear in chat as you speak";
 
   if (!SpeechRec) return;
 
@@ -311,22 +341,25 @@ function renderLiveDraft() {
   el.textInput.value = combined;
   el.textInput.scrollLeft = el.textInput.scrollWidth;
 
-  el.liveDraftText.innerHTML = "";
+  if (!state.liveStudentBubble) return;
+  const { body } = state.liveStudentBubble;
+  body.innerHTML = "";
   if (!combined) {
-    el.liveDraftText.textContent = "Listening... (your words will appear here)";
+    body.textContent = "Listening...";
     return;
   }
   if (state.liveFinalText) {
     const finalSpan = document.createElement("span");
     finalSpan.textContent = state.liveFinalText + (state.liveInterimText ? " " : "");
-    el.liveDraftText.appendChild(finalSpan);
+    body.appendChild(finalSpan);
   }
   if (state.liveInterimText) {
     const interimSpan = document.createElement("span");
     interimSpan.className = "live-interim";
     interimSpan.textContent = state.liveInterimText;
-    el.liveDraftText.appendChild(interimSpan);
+    body.appendChild(interimSpan);
   }
+  el.transcriptList.scrollTop = el.transcriptList.scrollHeight;
 }
 
 function stopLiveTranscription() {
@@ -358,10 +391,56 @@ function stopRecording() {
   }
 }
 
+function createMargaretThinkingBubble() {
+  el.emptyState.classList.add("hidden");
+  const div = document.createElement("div");
+  div.className = "msg msg-margaret";
+
+  const meta = document.createElement("div");
+  meta.className = "msg-meta";
+  const speaker = document.createElement("strong");
+  speaker.textContent = "Margaret";
+  meta.appendChild(speaker);
+
+  const body = document.createElement("div");
+  body.className = "snap-typing-row";
+  const avatar = document.createElement("span");
+  avatar.className = "snap-avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.textContent = "👵";
+
+  const dots = document.createElement("span");
+  dots.className = "typing-dots";
+  dots.setAttribute("aria-label", "Margaret is thinking");
+  dots.innerHTML = "<span></span><span></span><span></span>";
+
+  body.appendChild(avatar);
+  body.appendChild(dots);
+  div.appendChild(meta);
+  div.appendChild(body);
+  el.transcriptList.appendChild(div);
+  el.transcriptList.scrollTop = el.transcriptList.scrollHeight;
+  return { div, meta, body };
+}
+
 async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liveTranscriptHint = "", text = null }) {
   state.isBusy = true;
-  setStatus("Thinking...", "Margaret is listening and responding...");
+  setStatus("Thinking...", "Margaret is listening...");
   syncUI();
+
+  // Finalize or create student bubble immediately, then show Margaret's Snapchat-style thinking bubble
+  let studentBubble = state.liveStudentBubble;
+  state.liveStudentBubble = null;
+  if (studentBubble) {
+    studentBubble.div.classList.remove("msg-live");
+    studentBubble.body.classList.remove("typing-cursor");
+    studentBubble.badge.textContent = "Sent";
+    if (!liveTranscriptHint) studentBubble.body.textContent = "(Audio message)";
+  } else if (text) {
+    appendMessage({ role: "student", text, tone: null });
+  }
+
+  const thinkingBubble = createMargaretThinkingBubble();
 
   try {
     const form = new FormData();
@@ -394,37 +473,73 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
     state.usage.chatInputTokens += data.chat_usage?.input_tokens || 0;
     state.usage.chatOutputTokens += data.chat_usage?.output_tokens || 0;
 
-    appendMessage({
+    const studentMsg = {
       role: "student",
       text: data.student_transcript || text || "(Audio message)",
       tone: data.observed_tone,
-    });
+    };
+    if (studentBubble) {
+      studentBubble.body.textContent = studentMsg.text;
+      studentBubble.badge.className = `tone-tag tone-${studentMsg.tone}`;
+      studentBubble.badge.textContent = TONE_LABELS[studentMsg.tone] || studentMsg.tone;
+      state.history.push(studentMsg);
+    } else {
+      // Update the just-appended text message with its detected tone badge
+      const lastStudent = el.transcriptList.querySelectorAll(".msg-student");
+      const lastEl = lastStudent[lastStudent.length - 1];
+      if (lastEl && studentMsg.tone) {
+        const metaEl = lastEl.querySelector(".msg-meta");
+        const toneTag = document.createElement("span");
+        toneTag.className = `tone-tag tone-${studentMsg.tone}`;
+        toneTag.textContent = TONE_LABELS[studentMsg.tone] || studentMsg.tone;
+        metaEl.appendChild(toneTag);
+      }
+      state.history[state.history.length - 1].tone = studentMsg.tone;
+    }
 
     const msgObj = {
       role: data.distress_detected ? "system" : "margaret",
       text: data.margaret_reply,
       audioBytes: null,
       audioMime: "audio/mpeg",
-      streamReveal: true,
     };
-    const bodyEl = appendMessage(msgObj);
-    if (state.ttsMode !== "browser") {
-      bodyEl.textContent = "…";
-      bodyEl.classList.add("typing-cursor");
+    state.history.push(msgObj);
+
+    // Transform Margaret's thinking bubble into her reply bubble
+    if (data.distress_detected) {
+      thinkingBubble.div.className = "msg msg-system";
+      thinkingBubble.meta.querySelector("strong").textContent = "Simulation Notice";
+    } else {
+      const replayBtn = document.createElement("button");
+      replayBtn.type = "button";
+      replayBtn.className = "replay-btn";
+      replayBtn.textContent = "🔊 Replay";
+      replayBtn.addEventListener("click", () => {
+        unlockWebAudio();
+        if (msgObj.audioBytes) playAudioBytes(msgObj.audioBytes, msgObj.audioMime, msgObj.text, thinkingBubble.body);
+        else speakWithBrowserTTS(msgObj.text, thinkingBubble.body);
+      });
+      thinkingBubble.meta.appendChild(replayBtn);
     }
+
+    thinkingBubble.body.className = "typing-cursor";
+    thinkingBubble.body.textContent = "…";
 
     // Unlock controls immediately so the student can reply right away
     state.isBusy = false;
     syncUI();
 
     if (state.ttsMode === "browser") {
-      speakWithBrowserTTS(data.margaret_reply, bodyEl);
+      speakWithBrowserTTS(data.margaret_reply, thinkingBubble.body);
     } else {
-      playNaturalVoiceAsync(msgObj, bodyEl);
+      playNaturalVoiceAsync(msgObj, thinkingBubble.body);
     }
   } catch (err) {
     console.error("Turn error:", err);
-    appendMessage({ role: "system", text: `Error: ${err.message || "Could not reach server."}` });
+    thinkingBubble.div.className = "msg msg-system";
+    thinkingBubble.meta.querySelector("strong").textContent = "Simulation Notice";
+    thinkingBubble.body.className = "";
+    thinkingBubble.body.textContent = `Error: ${err.message || "Could not reach server."}`;
     setStatus("Error", "Please try again.");
   } finally {
     state.isBusy = false;
