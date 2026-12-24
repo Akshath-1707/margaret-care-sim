@@ -251,7 +251,12 @@ async def handle_turn(
     return JSONResponse(
         {
             "interaction_id": interaction.id,
-            "student_transcript": parsed.get("student_transcript", text or "(Audio message)"),
+            "student_transcript": (
+                parsed.get("student_transcript")
+                or live_transcript_hint.strip()
+                or text.strip()
+                or "(Audio message)"
+            ),
             "observed_tone": parsed.get("observed_tone", "neutral"),
             "trust_level": new_trust,
             "distress_detected": distress,

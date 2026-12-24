@@ -56,9 +56,6 @@ const el = {
   ttsModeSelect: document.getElementById("ttsModeSelect"),
   endSessionBtn: document.getElementById("endSessionBtn"),
   resetAfterDistressBtn: document.getElementById("resetAfterDistressBtn"),
-  avatarRing: document.getElementById("avatarRing"),
-  statusBadge: document.getElementById("statusBadge"),
-  statusDetail: document.getElementById("statusDetail"),
   turnCount: document.getElementById("turnCount"),
   sessionCost: document.getElementById("sessionCost"),
   usageDetail: document.getElementById("usageDetail"),
@@ -165,10 +162,8 @@ function syncUI() {
       : `~${(totalCost * 100).toFixed(2)}¢ this session`;
 }
 
-function setStatus(badge, detail, ringMode = "") {
-  el.statusBadge.textContent = badge;
-  el.statusDetail.textContent = detail;
-  el.avatarRing.className = "avatar-ring" + (ringMode ? ` ${ringMode}` : "");
+function setStatus() {
+  // Status is displayed inline inside the chat tab
 }
 
 function computeTotalCost() {
@@ -196,7 +191,6 @@ async function startRecording() {
   }
 
   stopCurrentAudio();
-  startLiveTranscription();
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -214,7 +208,7 @@ async function startRecording() {
     state.audioChunks = [];
 
     state.mediaRecorder.ondataavailable = (e) => {
-      if (e.data.size > 0) state.audioChunks.push(e.data);
+      if (e.data && e.data.size > 0) state.audioChunks.push(e.data);
     };
 
     state.mediaRecorder.onstop = async () => {
@@ -231,21 +225,21 @@ async function startRecording() {
         "Or type a message as a fallback (e.g. 'Good morning Margaret, how are you feeling today?')";
 
       const blob = new Blob(state.audioChunks, { type: recordedMime });
-      if (blob.size < 800) {
+      if (blob.size < 400) {
         if (state.liveStudentBubble) {
           state.liveStudentBubble.div.remove();
           state.liveStudentBubble = null;
         }
-        setStatus("Ready", "Audio was too short. Try speaking a bit longer.");
         syncUI();
         return;
       }
       await processTurn({ audioBlob: blob, audioMimeType: recordedMime, liveTranscriptHint: capturedHint });
     };
 
-    state.mediaRecorder.start();
+    state.mediaRecorder.start(250);
     state.isRecording = true;
     state.recStartTime = Date.now();
+    startLiveTranscription();
     el.micBtn.classList.add("recording");
     el.micBtnLabel.textContent = "Stop & Send";
     el.recTimer.classList.remove("hidden");
@@ -328,7 +322,12 @@ function startLiveTranscription() {
       renderLiveDraft();
     };
 
-    rec.onerror = (e) => console.warn("Live speech recognition warning:", e.error);
+    rec.onerror = (e) => {
+      console.warn("Live speech recognition warning:", e.error);
+      if (state.liveStudentBubble && !state.liveFinalText && !state.liveInterimText) {
+        state.liveStudentBubble.body.textContent = "Recording voice... (click Stop & Send when done)";
+      }
+    };
     rec.start();
     state.speechRec = rec;
   } catch (err) {
@@ -434,8 +433,8 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
   if (studentBubble) {
     studentBubble.div.classList.remove("msg-live");
     studentBubble.body.classList.remove("typing-cursor");
-    studentBubble.badge.textContent = "Sent";
-    if (!liveTranscriptHint) studentBubble.body.textContent = "(Audio message)";
+    studentBubble.badge.textContent = "Transcribing...";
+    if (!liveTranscriptHint) studentBubble.body.textContent = "Transcribing your voice...";
   } else if (text) {
     appendMessage({ role: "student", text, tone: null });
   }
@@ -475,7 +474,7 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
 
     const studentMsg = {
       role: "student",
-      text: data.student_transcript || text || "(Audio message)",
+      text: data.student_transcript || liveTranscriptHint || text || "(Audio message)",
       tone: data.observed_tone,
     };
     if (studentBubble) {
@@ -543,9 +542,6 @@ async function processTurn({ audioBlob = null, audioMimeType = "audio/webm", liv
     setStatus("Error", "Please try again.");
   } finally {
     state.isBusy = false;
-    if (!state.distressTriggered && el.statusBadge.textContent !== "Error") {
-      setStatus("Ready", "Click the microphone button to reply.");
-    }
     syncUI();
   }
 }
