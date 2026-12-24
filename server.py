@@ -201,13 +201,12 @@ async def handle_turn(
         if len(audio_bytes) < 400:
             raise HTTPException(status_code=400, detail="Audio clip was too short.")
         b64_audio = base64.b64encode(audio_bytes).decode("ascii")
-        hint = f' (Live caption hint: "{live_transcript_hint}")' if live_transcript_hint else ""
         input_payload: Any = [
             {
                 "type": "text",
                 "text": (
-                    "Transcribe the student's audio, assess vocal tone/pacing, and reply as Margaret "
-                    "(or step out of character if distressed)." + hint
+                    "Carefully transcribe the student's spoken audio word-for-word, assess their vocal "
+                    "tone/pacing, and reply as Margaret (or step out of character if distressed)."
                 ),
             },
             {

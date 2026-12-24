@@ -193,7 +193,13 @@ async function startRecording() {
   stopCurrentAudio();
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
     const candidateTypes = [
       "audio/webm;codecs=opus",
       "audio/webm",
@@ -304,7 +310,7 @@ function startLiveTranscription() {
     const rec = new SpeechRec();
     rec.continuous = true;
     rec.interimResults = true;
-    rec.lang = "en-US";
+    rec.lang = navigator.language?.startsWith("en") ? navigator.language : "en-US";
 
     rec.onresult = (event) => {
       let finals = "";
