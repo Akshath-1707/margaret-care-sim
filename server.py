@@ -166,19 +166,22 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+NO_CACHE_HEADERS = {"Cache-Control": "no-store, no-cache, must-revalidate"}
+
+
 @app.get("/")
 def serve_index() -> FileResponse:
-    return FileResponse(BASE_DIR / "index.html")
+    return FileResponse(BASE_DIR / "index.html", headers=NO_CACHE_HEADERS)
 
 
 @app.get("/styles.css")
 def serve_css() -> FileResponse:
-    return FileResponse(BASE_DIR / "styles.css", media_type="text/css")
+    return FileResponse(BASE_DIR / "styles.css", media_type="text/css", headers=NO_CACHE_HEADERS)
 
 
 @app.get("/app.js")
 def serve_js() -> FileResponse:
-    return FileResponse(BASE_DIR / "app.js", media_type="application/javascript")
+    return FileResponse(BASE_DIR / "app.js", media_type="application/javascript", headers=NO_CACHE_HEADERS)
 
 
 @app.post("/api/turn")
