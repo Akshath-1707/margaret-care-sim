@@ -281,7 +281,7 @@ function createLiveStudentBubble() {
   speaker.textContent = "You (Student)";
   const badge = document.createElement("span");
   badge.className = "tone-tag";
-  badge.textContent = "Listening...";
+  badge.textContent = "Live preview";
   meta.appendChild(speaker);
   meta.appendChild(badge);
 
